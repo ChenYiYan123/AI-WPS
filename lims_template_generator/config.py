@@ -1,0 +1,29 @@
+"""配置加载"""
+import os
+from pathlib import Path
+
+import yaml
+from dotenv import load_dotenv
+
+load_dotenv()
+
+CONFIG_PATH = Path(__file__).parent.parent / "config.yaml"
+
+
+def load_config():
+    """加载配置文件"""
+    if CONFIG_PATH.exists():
+        with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+            return yaml.safe_load(f)
+    return {}
+
+
+def get_api_key():
+    """获取百炼 API Key"""
+    return os.getenv("DASHSCOPE_API_KEY", "")
+
+
+def get_model():
+    """获取模型名称"""
+    config = load_config()
+    return config.get("bailian", {}).get("model", "glm-4.7")

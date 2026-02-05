@@ -1,0 +1,22 @@
+# LIMS 模板智能生成器 配置文件
+
+# 阿里云百炼 API
+bailian:
+  model: deepseek-v3.2
+  # API Key 建议通过环境变量 DASHSCOPE_API_KEY 配置
+
+# WPS/Excel 读取
+wps:
+  # 优先尝试 WPS (Ket.Application)，若未安装则使用 Excel
+  prefer_wps: true
+
+# LIMS 模板规则（参考 Lims模板制作.pdf）
+lims:
+  # 工作簿结构
+  sheet_display: Sheet1      # 展示页面
+  # 颜色映射（十六进制）
+  colors:
+    fixed: "#00B0F0"         # 固定单元格（标题、说明）
+    editable: "#FFFF00"      # 可编辑单元格
+    invisible: "#CECECE"     # 不可见单元格（公式、选项）
+    detail_row: "#0000FF"    # 明细行单元格
