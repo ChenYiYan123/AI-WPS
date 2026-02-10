@@ -1,4 +1,4 @@
-dashscope>=1.20.0
+openai>=1.0.0
 pywin32>=306
 python-dotenv>=1.0.0
 PyYAML>=6.0

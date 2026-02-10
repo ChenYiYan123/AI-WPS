@@ -19,11 +19,17 @@ def load_config():
 
 
 def get_api_key():
-    """获取百炼 API Key"""
+    """获取 API Key"""
     return os.getenv("DASHSCOPE_API_KEY", "")
 
 
 def get_model():
     """获取模型名称"""
     config = load_config()
-    return config.get("bailian", {}).get("model", "glm-4.7")
+    return config.get("bailian", {}).get("model", "qwen-max")
+
+
+def get_base_url():
+    """获取 API Base URL"""
+    config = load_config()
+    return config.get("bailian", {}).get("base_url", "https://dashscope.aliyuncs.com/compatible-mode/v1")
