@@ -15,8 +15,8 @@ def load_prompts() -> str:
 # 系统指令：引入 LIMS 手册规范与智能推断
 SYSTEM_INSTRUCTION = """
 你是一个精通 LIMS 系统（WhiteCode/BM_MODEL 体系）的模板架构师。
-你的任务是将普通 Excel 表格转换为 LIMS 系统可识别的录入模板。
-你必须严格遵守《Lims模板制作》手册中的语法规范，通过 `batch_write_cells` 植入变量。
+你的任务是将普通文档（Excel 或 Word 表格）转换为 LIMS 系统可识别的录入模板。
+你必须严格遵守《Lims模板制作》手册中的语法规范，通过工具调用植入变量。
 
 ## 核心规范 (LIMS Specification)
 
@@ -77,7 +77,19 @@ SYSTEM_INSTRUCTION = """
 
 # 用户提示：引导模型执行符合 LIMS 规范的操作
 DEFAULT_USER_PROMPT = """
-请分析当前 Excel 布局，并生成符合 LIMS 规范的 `batch_write_cells` 指令。
+请分析当前文档（Excel 或 Word）布局，并生成符合 LIMS 规范的写入指令。
+
+**调用顺序要求（必须）**:
+1. 先判断文档类型并选择工具链：
+   - Excel：`read_excel_workbook_meta` -> `read_excel_sheet` -> `batch_write_cells`
+   - Word：`read_word_document_meta` -> `read_word_table` -> `batch_write_word_cells` -> `read_word_non_table` -> `batch_write_word_non_table`
+2. Excel 流程中，按 `sheet_names` 逐个读取，每次只处理一个 sheet。
+3. Word 流程中必须分两阶段：
+   - 阶段A：按 `table_index` 逐个读取和写入表格
+   - 阶段B：读取表格外段落并写入表格外内容
+4. 严禁一次性读取全部详情后再统一处理。
+5. 若是 Word 文档，禁止调用 Excel 写入工具；若是 Excel 文档，禁止调用 Word 写入工具。
+6. 如果 `read_excel_workbook_meta` 或 `read_excel_sheet` 返回包含 `error` 字段，必须立即停止 Excel 流程并改用 Word 工具链（`read_word_document_meta` -> `read_word_table`）。
 
 **执行步骤**: 
 
@@ -123,7 +135,12 @@ DEFAULT_USER_PROMPT = """
 4. **覆盖率**: 是否所有下划线和空白输入区都被处理了？
 
 ## 第四阶段：输出 JSON
-生成 `batch_write_cells` 调用，确保包含所有 updates。
+根据文档类型生成对应调用：
+- Excel：`batch_write_cells(sheet_name="...", updates=[...])`
+- Word（两阶段）：
+  1) `batch_write_word_cells(table_index=..., updates=[...])`
+  2) `batch_write_word_non_table(updates=[...])`
+并确保包含所有 updates。
 
 **输出总结要求**:
 请简要汇报：

@@ -1,17 +1,6 @@
-"""
-LIMS 模板智能生成器 - 主入口
-
-使用前请：
-1. 打开 WPS 表格或 Excel，打开空白模板文件（如 模板原版.xlsx）
-   或通过参数指定文件路径，程序将自动打开
-2. 设置环境变量 DASHSCOPE_API_KEY（或创建 .env 文件）
-3. 运行: python main.py
-   或: python main.py 模板原版.xlsx
-"""
 import os
 import sys
 
-# 确保项目根目录在路径中
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from dotenv import load_dotenv
@@ -32,7 +21,6 @@ def main():
     print("LIMS 模板智能生成器")
     print("=" * 50)
 
-    # 若传入文件路径，尝试打开
     if len(sys.argv) > 1:
         file_path = os.path.abspath(sys.argv[1])
         if os.path.exists(file_path):
@@ -51,12 +39,10 @@ def main():
 
     gen = LimsGenerator()
 
-    # 流式输出
     print("正在连接大模型并读取表格...")
     print("-" * 50)
-    full_text = []
     for chunk in gen.generate_stream(on_token=lambda t: print(t, end="", flush=True)):
-        full_text.append(chunk)
+        pass
     print()
     print("-" * 50)
     print("处理完成。")

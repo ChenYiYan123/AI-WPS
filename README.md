@@ -4,17 +4,15 @@
 
 ## 功能特性
 
-- **完整表格读取**：通过 `win32com.client` 读取当前打开的 WPS 表格/Excel 的所有信息
-  - 单元格数据、地址
-  - 背景颜色（十六进制）
-  - 边框样式
-  - 合并单元格
-
-- **大模型智能分析**：利用阿里云百炼 Function Calling，让模型根据表格上下文：
-  - 识别固定/可编辑/明细行单元格（按颜色区分）
-  - 设置单元格命名和 `${}` 占位符
-
-- **流式处理**：支持流式输出，实时显示模型生成过程
+- **分步读取工作簿**：
+  - `read_excel_workbook_meta`：读取工作簿名称、sheet 数量、sheet 名称列表
+  - `read_excel_sheet`：按 sheet 读取单元格数据、颜色、边框、合并信息
+- **读取 Word 表格**：
+  - `read_word_document_meta`：读取文档名称、表格数量、各表格行列信息
+  - `read_word_table`：按表格索引读取单元格内容和颜色
+  - `batch_write_word_cells`：按行列坐标回写模板变量
+- **Function Calling 自动写入**：模型分析后通过 `batch_write_cells` 回写占位符和样式
+- **流式对话处理**：实时输出模型结果与工具调用过程
 
 ## 环境要求
 
@@ -56,8 +54,8 @@ python main.py
 
 程序将：
 1. 连接当前打开的 WPS/Excel 工作簿
-2. 读取表格完整信息
-3. 调用大模型分析并生成 LIMS 模板规则
+2. 读取工作簿和 sheet 元数据
+3. 逐个 sheet 调用模型分析
 4. 通过 Function Calling 自动写入占位符
 
 ### 3. 自定义提示词
@@ -94,14 +92,13 @@ ai-test3/
 ├── lims_template_generator/
 │   ├── __init__.py
 │   ├── config.py           # 配置加载
-│   ├── wps_reader.py       # win32com 读取 WPS/Excel
-│   ├── template_tools.py   # Function Calling 工具定义
-│   ├── bailian_client.py   # 阿里云百炼客户端
-│   └── lims_generator.py   # 主逻辑
+│   ├── wps_reader.py       # Excel/WPS 读取能力（meta + sheet）
+│   ├── template_tools.py   # Function Calling 工具封装
+│   ├── bailian_client.py   # 大模型会话与工具调用循环
+│   └── lims_generator.py   # 生成流程编排
 ├── main.py
 ├── config.yaml
 ├── requirements.txt
-├── .env.example
 ├── 模板原版.xlsx
 ├── Lims模板制作.pdf
 └── README.md
@@ -111,4 +108,4 @@ ai-test3/
 
 1. 运行前务必先打开 WPS/Excel 并打开目标工作簿
 2. 模板文件需为 `.xlsx` 格式
-3. 确保工作簿中有需要修改的 Sheet1
+3. 确保目标工作簿处于已打开状态

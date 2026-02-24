@@ -1,7 +1,3 @@
-"""
-阿里云百炼平台客户端 (OpenAI 兼容模式)
-核心职责：管理对话上下文 (Messages)、处理流式输出、自动执行 Function Calling
-"""
 import json
 from typing import Generator, Optional, Callable, List, Dict
 
@@ -21,29 +17,28 @@ class LimsChatSession:
         if not self.api_key:
             raise ValueError("未配置 DASHSCOPE_API_KEY")
 
-        # 初始化 OpenAI 客户端
         self.client = OpenAI(
             api_key=self.api_key,
             base_url=self.base_url
         )
 
-        # 初始化对话历史，加载 System Prompt
         self.messages: List[Dict] = [
             {"role": "system", "content": f"""你是 LIMS 模板制作专家。
-{prompt_module.SYSTEM_INSTRUCTION}
+            {prompt_module.SYSTEM_INSTRUCTION}
 
-## 核心规则
-1. **工具使用**: 必须使用 `read_excel` 读取数据，使用 `batch_write_cells` 修改数据。
-2. **流程**: 读取 -> 分析 -> 写入。
-3. **样式**: 写入时必须指定 `style_type` (editable/detail/title)。
-4. **一次性完成**: 分析完成后，一次性调用 batch_write_cells 完成所有修改，不要重复调用。
-"""}
+            ## 核心规则
+            1. **工具使用**: 你可以调用 `read_excel_workbook_meta` 与 `read_excel_sheet` 读取 Excel；也可以调用 `read_word_document_meta`、`read_word_table`、`read_word_non_table` 读取 Word；写入时调用 `batch_write_cells`、`batch_write_word_cells`、`batch_write_word_non_table`。
+            2. **流程**: 先判断当前是 Excel 还是 Word，再走对应工具链；禁止混用 Excel/Word 的写入工具。
+            3. **样式**: Excel 写入时必须指定 `style_type` (editable/detail/title)；Word 写入时按 row/col 精确写入。
+            4. **逐步处理**: Word 文档必须分两阶段处理：先处理所有表格，再处理表格外段落。
+            """}
         ]
 
     def chat(
         self, 
         user_input: str, 
-        on_token: Optional[Callable[[str], None]] = None
+        on_token: Optional[Callable[[str], None]] = None,
+        document_type: Optional[str] = None,
     ) -> Generator[str, None, None]:
         """
         发起对话（流式），自动处理多轮工具调用。
@@ -51,17 +46,25 @@ class LimsChatSession:
         Yields:
             str: 模型生成的文本片段
         """
-        # 1. 记录用户消息
+        if document_type == "excel":
+            self.messages.append({
+                "role": "system",
+                "content": "运行时已确认当前文档为 Excel。后续仅允许调用 Excel 工具：read_excel_workbook_meta/read_excel_sheet/batch_write_cells。禁止调用 Word 工具。"
+            })
+        elif document_type == "word":
+            self.messages.append({
+                "role": "system",
+                "content": "运行时已确认当前文档为 Word。后续仅允许调用 Word 工具：read_word_document_meta/read_word_table/batch_write_word_cells。禁止调用 Excel 工具。"
+            })
+
         self.messages.append({"role": "user", "content": user_input})
 
-        # 2. 进入"生成-执行-再生成"的循环（添加最大轮数限制防止死循环）
         tool_round = 0
-        max_tool_rounds = 5  # 最多允许 5 轮工具调用
+        max_tool_rounds = 10
         
         while True:
             tool_round += 1
             
-            # 防止死循环：超过最大轮数强制退出
             if tool_round > max_tool_rounds:
                 print(f"\n[警告] 已达到最大工具调用轮数 ({max_tool_rounds})，强制停止")
                 yield f"\n\n[系统提示] 已完成 {max_tool_rounds} 轮工具调用，处理结束。"
@@ -70,43 +73,62 @@ class LimsChatSession:
             print(f"[DEBUG] 开始第 {tool_round} 轮处理...")
             
             try:
-                # 使用 OpenAI 客户端进行流式调用
                 stream = self.client.chat.completions.create(
                     model=self.model,
                     messages=self.messages,
                     stream=True,
-                    tools=template_tools.TOOLS
+                    tools=template_tools.TOOLS,
+                    extra_body={"enable_thinking": True} 
                 )
             except Exception as e:
-                yield f"[API Error] 无法连接服务: {e}"
+                error_msg = f"[API Error] 无法连接服务: {e}"
+                print(error_msg)
+                yield error_msg
                 return
 
             full_content = ""
             tool_calls_map = {}
             finish_reason = None
             
-            # 处理流式响应
+            is_thinking = False
+            has_printed_answer_header = False
+
             for chunk in stream:
                 if not chunk.choices:
                     continue
                     
                 choice = chunk.choices[0]
+                delta = choice.delta
                 
-                # 记录结束原因
                 if choice.finish_reason:
                     finish_reason = choice.finish_reason
                 
-                # A. 文本生成
-                if choice.delta.content:
-                    delta = choice.delta.content
-                    full_content += delta
+                if hasattr(delta, "reasoning_content") and delta.reasoning_content:
+                    if not is_thinking:
+                        print("\n" + "=" * 20 + " 思考过程 " + "=" * 20 + "\n")
+                        is_thinking = True
+                    
+                    print(delta.reasoning_content, end="", flush=True)
+                    continue
+
+                if delta.content:
+                    if is_thinking and not has_printed_answer_header:
+                        print("\n\n" + "=" * 20 + " 完整回复 " + "=" * 20 + "\n")
+                        has_printed_answer_header = True
+                        is_thinking = False
+                    
+                    full_content += delta.content
                     if on_token:
-                        on_token(delta)
-                    yield delta
+                        on_token(delta.content)
+                    yield delta.content
                 
-                # B. 工具调用增量处理
-                if choice.delta.tool_calls:
-                    for tool_call in choice.delta.tool_calls:
+                if delta.tool_calls:
+                    if is_thinking and not has_printed_answer_header:
+                        print("\n\n" + "=" * 20 + " 调用工具 " + "=" * 20 + "\n")
+                        has_printed_answer_header = True
+                        is_thinking = False
+
+                    for tool_call in delta.tool_calls:
                         index = tool_call.index
                         
                         if index not in tool_calls_map:
@@ -125,25 +147,19 @@ class LimsChatSession:
             
             tool_calls_buffer = list(tool_calls_map.values())
             
-            # 3. 响应结束，判断是否需要调用工具
-            print(f"[DEBUG] 停止原因: {finish_reason}")
-            print(f"[DEBUG] 完整内容: '{full_content}'")
+            print(f"\n[DEBUG] 停止原因: {finish_reason}")
             print(f"[DEBUG] 工具调用数量: {len(tool_calls_buffer)}")
 
-            # 如果模型想要调用工具
             if finish_reason == "tool_calls" or tool_calls_buffer:
                 print(f"[DEBUG] 进入工具调用流程")
-                # 将 Assistant 的意图（包含 tool_calls）存入历史
-                self.messages.append({
+                assistant_msg = {
                     "role": "assistant",
                     "content": full_content or None,
                     "tool_calls": tool_calls_buffer
-                })
+                }
+                self.messages.append(assistant_msg)
 
-                # 执行所有工具
                 for tool in tool_calls_buffer:
-                    print(tool)
-                    
                     function_data = tool.get("function", {})
                     name = function_data.get("name")
                     args_str = function_data.get("arguments", "")
@@ -161,7 +177,17 @@ class LimsChatSession:
                         args = {}
 
                     func = template_tools.TOOLS_MAP.get(name)
-                    result_str = str(func(**args)) if func else f"Error: Tool {name} not found"
+                    if not func:
+                        result_str = f'{{"error": "tool_not_found", "tool": "{name}"}}'
+                    else:
+                        try:
+                            result_str = str(func(**args))
+                        except Exception as e:
+                            # 工具异常不应中断会话，让模型自行决定回退策略（例如切换到 Word 工具链）
+                            result_str = json.dumps(
+                                {"error": str(e), "tool": name, "args": args},
+                                ensure_ascii=False
+                            )
 
                     self.messages.append({
                         "role": "tool",
@@ -172,6 +198,5 @@ class LimsChatSession:
                 continue
             
             else:
-                # 只是普通文本回复，对话结束，退出循环
                 self.messages.append({"role": "assistant", "content": full_content})
                 break

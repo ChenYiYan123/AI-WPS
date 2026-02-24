@@ -26,7 +26,7 @@ def get_api_key():
 def get_model():
     """获取模型名称"""
     config = load_config()
-    return config.get("bailian", {}).get("model", "qwen-max")
+    return config.get("bailian", {}).get("model", "qwen3.5-plus")
 
 
 def get_base_url():
